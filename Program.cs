@@ -35,6 +35,8 @@ class Pet
     public void Say(string text, long ms = 2500, bool thought = false) { Speech = text; Thought = thought; speechLeft = ms; }
 
     public int ModeSeq;
+    public bool Still;   // 사용자가 자리를 비운 동안 가만히 있기
+    public void StopWalking() { if (Cur == Act.Walk) SetMode(Act.Idle, 2000); }
     void SetMode(Act a, long dur) { Cur = a; modeElapsed = 0; modeDuration = dur; ModeSeq++; }
 
     public void Feed()
@@ -79,6 +81,7 @@ class Pet
         modeElapsed += dt;
         if (Cur == Act.Sleep) { if (Energy >= 98f) Wake(); return; }
         if (Energy < 10f) { Sleep(); return; }
+        if (Still && Cur != Act.Sleep) { if (Cur != Act.Idle) SetMode(Act.Idle, 2000); else if (modeElapsed >= modeDuration) SetMode(Act.Idle, 2000); WantJump = false; return; }
         if (modeElapsed < modeDuration) return;
 
         if (Speech == null && rnd.Next(4) == 0)
@@ -917,12 +920,37 @@ class PetForm : Form
     ToolStripMenuItem climbItem, hourlyItem;
     System.Windows.Forms.Timer hourTimer;
     bool hourlyOn = true;
+    int stillMin;                      // 0 = 사용 안 함
+    ToolStripMenuItem[] stillItems;
+    System.Windows.Forms.Timer stillTimer;
+    [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
+    static long IdleMs()
+    {
+        var li = new LASTINPUTINFO(); li.cbSize = (uint)Marshal.SizeOf(typeof(LASTINPUTINFO));
+        if (!GetLastInputInfo(ref li)) return 0;
+        return (long)(uint)(Environment.TickCount - (int)li.dwTime);
+    }
+    void CheckStill()
+    {
+        bool st = stillMin > 0 && IdleMs() >= stillMin * 60000L;
+        if (st == pet.Still) return;
+        pet.Still = st;
+        if (st) pet.StopWalking();
+    }
+    void SetStill(int min)
+    {
+        stillMin = min;
+        for (int i = 0; i < stillItems.Length; i++) stillItems[i].Checked = (int)stillItems[i].Tag == min;
+        CheckStill();
+        SaveSettings();
+    }
     int lastHourDone = -1;
 
     static string SettingsFile { get { return Path.Combine(ChatForm.Dir, "settings.txt"); } }
     void LoadSettings()
     {
-        bool floor = false, hourly = true;
+        bool floor = false, hourly = true; int still = 0;
         try
         {
             if (File.Exists(SettingsFile))
@@ -930,18 +958,21 @@ class PetForm : Form
                 {
                     if (l.StartsWith("floor_only=")) floor = l.Substring(11).Trim() == "1";
                     else if (l.StartsWith("hourly=")) hourly = l.Substring(7).Trim() != "0";
+                    else if (l.StartsWith("still_min=")) int.TryParse(l.Substring(10).Trim(), out still);
                 }
         }
         catch { }
         climbItem.Checked = floor; climbOn = !floor;
         hourlyItem.Checked = hourly; hourlyOn = hourly;
+        stillMin = still;
+        for (int i = 0; i < stillItems.Length; i++) stillItems[i].Checked = (int)stillItems[i].Tag == stillMin;
     }
     void SaveSettings()
     {
         try
         {
             Directory.CreateDirectory(ChatForm.Dir);
-            File.WriteAllText(SettingsFile, "floor_only=" + (climbItem.Checked ? "1" : "0") + "\r\nhourly=" + (hourlyItem.Checked ? "1" : "0") + "\r\n", new UTF8Encoding(false));
+            File.WriteAllText(SettingsFile, "floor_only=" + (climbItem.Checked ? "1" : "0") + "\r\nhourly=" + (hourlyItem.Checked ? "1" : "0") + "\r\nstill_min=" + stillMin + "\r\n", new UTF8Encoding(false));
         }
         catch { }
     }
@@ -1034,10 +1065,22 @@ class PetForm : Form
             SaveSettings();
         };
         menu.Items.Add(climbItem);
+        var stillMenu = new ToolStripMenuItem("자리 비우면 가만히");
+        int[] stillOpts = { 0, 1, 3, 5, 10, 30 };
+        stillItems = new ToolStripMenuItem[stillOpts.Length];
+        for (int i = 0; i < stillOpts.Length; i++)
+        {
+            int mval = stillOpts[i];
+            var it = new ToolStripMenuItem(mval == 0 ? "사용 안 함" : mval + "분 동안 입력 없으면") { Tag = mval };
+            it.Click += delegate { SetStill(mval); };
+            stillItems[i] = it; stillMenu.DropDownItems.Add(it);
+        }
+        menu.Items.Add(stillMenu);
         hourlyItem = new ToolStripMenuItem("정각 알림") { CheckOnClick = true };
         hourlyItem.CheckedChanged += delegate { hourlyOn = hourlyItem.Checked; SaveSettings(); };
         menu.Items.Add(hourlyItem);
         LoadSettings();
+        stillTimer = new System.Windows.Forms.Timer(); stillTimer.Interval = 2000; stillTimer.Tick += delegate { CheckStill(); }; stillTimer.Start();
         hourTimer = new System.Windows.Forms.Timer();
         hourTimer.Interval = 15000;
         hourTimer.Tick += delegate { CheckHour(); };
@@ -1132,7 +1175,7 @@ class PetForm : Form
     void OnIdea()
     {
         ideaTimer.Interval = ideaRnd.Next(150000, 300000);
-        if (pet.Speech != null || pet.Dragging || pet.Cur == Act.Sleep || !Visible || loc == Loc.Fall || loc == Loc.Jump) return;
+        if (pet.Still || pet.Speech != null || pet.Dragging || pet.Cur == Act.Sleep || !Visible || loc == Loc.Fall || loc == Loc.Jump) return;
         if (ideaRnd.Next(100) < 45) { StartTrivia(false); return; }
         string c = ChatForm.LoadCallee() ?? "누나";
         pet.Say(Thoughts[ideaRnd.Next(Thoughts.Length)].Replace("{호칭}", c), 6000, true);
