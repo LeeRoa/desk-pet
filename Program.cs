@@ -1297,7 +1297,7 @@ class PetForm : Form
         chat.Show(); chat.ForceFront();
     }
 
-    const string AppVersion = "1.3.0";
+    const string AppVersion = "1.3.1";
     const string UpdateRepo = "LeeRoa/desk-pet";
     bool updating;
     static int[] ParseVer(string v)
@@ -1330,13 +1330,14 @@ class PetForm : Form
                 var js = new System.Web.Script.Serialization.JavaScriptSerializer();
                 var o = js.DeserializeObject(body) as Dictionary<string, object>;
                 tag = (string)o["tag_name"];
-                foreach (object a in (object[])o["assets"])
+                foreach (object a in (System.Collections.IEnumerable)o["assets"])
                 {
                     var d = (Dictionary<string, object>)a;
                     if ((string)d["name"] == "DeskPet.exe") url = (string)d["browser_download_url"];
                 }
             }
             catch (Exception ex) { err = ex.Message; }
+            Program.LogInfo("update check: tag=" + tag + " url=" + (url != null) + " err=" + err + " cur=" + AppVersion);
             BeginInvoke(new Action(delegate()
             {
                 updating = false;
@@ -1356,7 +1357,7 @@ class PetForm : Form
             pet.Say("업데이트 받는 중…", 4000);
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
             using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(url, tmp); }
-            if (new FileInfo(tmp).Length < 100000) throw new Exception("다운로드 파일이 이상해요");
+            if (new FileInfo(tmp).Length < 30000) throw new Exception("다운로드 파일이 이상해요");
             if (File.Exists(old)) File.Delete(old);
             File.Move(exe, old);          // 실행 중인 exe 도 이름은 바꿀 수 있다
             File.Move(tmp, exe);
