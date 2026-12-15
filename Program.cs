@@ -9,6 +9,7 @@ using System.Drawing.Text;
 using System.Globalization;
 using System.Net;
 using System.IO;
+using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -1297,7 +1298,7 @@ class PetForm : Form
         chat.Show(); chat.ForceFront();
     }
 
-    const string AppVersion = "1.3.1";
+    const string AppVersion = "1.4.0";
     const string UpdateRepo = "LeeRoa/desk-pet";
     bool updating;
     static int[] ParseVer(string v)
@@ -1319,7 +1320,7 @@ class PetForm : Form
         updating = true;
         var th = new Thread(delegate()
         {
-            string tag = null, url = null, err = null;
+            string tag = null, url = null, zipUrl = null, err = null;
             try
             {
                 ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
@@ -1334,6 +1335,7 @@ class PetForm : Form
                 {
                     var d = (Dictionary<string, object>)a;
                     if ((string)d["name"] == "DeskPet.exe") url = (string)d["browser_download_url"];
+                    if ((string)d["name"] == "DeskPet.zip") zipUrl = (string)d["browser_download_url"];
                 }
             }
             catch (Exception ex) { err = ex.Message; }
@@ -1342,21 +1344,88 @@ class PetForm : Form
             {
                 updating = false;
                 if (err != null) { if (manual) pet.Say("업데이트 확인 실패… 인터넷을 확인해줘", 4000); return; }
-                if (tag == null || url == null || !IsNewer(tag, AppVersion)) { if (manual) pet.Say("최신 버전이야! (v" + AppVersion + ")", 3500); return; }
+                // 같은 버전인데 이미지(sprites)가 이 버전 것이 아니면(예: 예전 업데이트가 exe 만 교체함) 이미지만 받는다
+                if (tag != null && zipUrl != null && !IsNewer(tag, AppVersion) && !IsNewer(AppVersion, tag) && ReadSpritesVer() != AppVersion)
+                { SyncSprites(zipUrl, manual); return; }
+                if (tag == null || (url == null && zipUrl == null) || !IsNewer(tag, AppVersion)) { if (manual) pet.Say("최신 버전이야! (v" + AppVersion + ")", 3500); return; }
                 if (MessageBox.Show("새 버전 " + tag + " 이(가) 있어요. (현재 v" + AppVersion + ")\n지금 업데이트하고 다시 시작할까요?", "DeskPet 업데이트", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-                DoUpdate(url);
+                DoUpdate(zipUrl, url, tag);
             }));
         });
         th.IsBackground = true; th.Start();
     }
-    void DoUpdate(string url)
+    static string SpritesVerFile { get { return Path.Combine(SpriteDir, ".ver"); } }
+    static string ReadSpritesVer()
+    {
+        try { return File.Exists(SpritesVerFile) ? File.ReadAllText(SpritesVerFile).Trim() : ""; } catch { return ""; }
+    }
+    /// <summary>DeskPet.zip 안의 sprites 폴더를 풀어 넣는다. zip 에 들어 있는 동작 폴더는 통째로 교체하고, 없는 폴더(직접 만든 것)는 건드리지 않는다.</summary>
+    static void InstallSprites(ZipArchive z, string ver)
+    {
+        string baseDir = AppDomain.CurrentDomain.BaseDirectory, sp = Path.GetFullPath(SpriteDir) + Path.DirectorySeparatorChar;
+        var dirs = new HashSet<string>();
+        foreach (ZipArchiveEntry e in z.Entries)
+        {
+            string[] parts = e.FullName.Replace('\\', '/').Split('/');
+            if (parts.Length >= 3 && parts[0] == "sprites") dirs.Add(parts[1]);
+        }
+        foreach (string d in dirs) { string dp = Path.Combine(SpriteDir, d); if (Directory.Exists(dp)) Directory.Delete(dp, true); }
+        foreach (ZipArchiveEntry e in z.Entries)
+        {
+            string n = e.FullName.Replace('\\', '/');
+            if (!n.StartsWith("sprites/") || e.Name.Length == 0) continue;
+            string dest = Path.GetFullPath(Path.Combine(baseDir, n.Replace('/', Path.DirectorySeparatorChar)));
+            if (!dest.StartsWith(sp, StringComparison.OrdinalIgnoreCase)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(dest));
+            e.ExtractToFile(dest, true);
+        }
+        File.WriteAllText(SpritesVerFile, ver);
+    }
+    void SyncSprites(string zipUrl, bool manual)
+    {
+        var th = new Thread(delegate()
+        {
+            string err = null, tmp = Path.Combine(Path.GetTempPath(), "deskpet_sprites.zip");
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(zipUrl, tmp); }
+                using (var z = ZipFile.OpenRead(tmp)) InstallSprites(z, AppVersion);
+            }
+            catch (Exception ex) { err = ex.Message; }
+            try { File.Delete(tmp); } catch { }
+            Program.LogInfo("sprites sync: err=" + err);
+            BeginInvoke(new Action(delegate()
+            {
+                if (err != null) { if (manual) pet.Say("이미지 업데이트 실패… 다음에 다시 해볼게", 4000); return; }
+                sprites = SpriteSet.Load(SpriteDir);
+                pet.Say("새 이미지를 받았어!", 3500);
+            }));
+        });
+        th.IsBackground = true; th.Start();
+    }
+    void DoUpdate(string zipUrl, string url, string ver)
     {
         string exe = Application.ExecutablePath, tmp = exe + ".new", old = exe + ".old";
         try
         {
             pet.Say("업데이트 받는 중…", 4000);
             ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
-            using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(url, tmp); }
+            if (zipUrl != null)
+            {
+                string ztmp = exe + ".zip";
+                using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(zipUrl, ztmp); }
+                using (var z = ZipFile.OpenRead(ztmp))
+                {
+                    ZipArchiveEntry ee = z.GetEntry("DeskPet.exe");
+                    if (ee == null) throw new Exception("업데이트 파일에 DeskPet.exe 가 없어요");
+                    ee.ExtractToFile(tmp, true);
+                    InstallSprites(z, ver.Trim().TrimStart('v', 'V'));
+                }
+                File.Delete(ztmp);
+            }
+            else
+                using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(url, tmp); }
             if (new FileInfo(tmp).Length < 30000) throw new Exception("다운로드 파일이 이상해요");
             if (File.Exists(old)) File.Delete(old);
             File.Move(exe, old);          // 실행 중인 exe 도 이름은 바꿀 수 있다
