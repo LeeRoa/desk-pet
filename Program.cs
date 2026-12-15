@@ -168,6 +168,8 @@ class SpriteSet
             case "fall": return new[] { "fall", "drag", "idle" };
             case "drag": return new[] { "drag", "idle" };
             case "hang": return new[] { "hang", "drag", "idle" };
+            case "tickle": return new[] { "tickle", "drag", "idle" };
+            case "sulk": return new[] { "sulk", "sad", "idle" };
             default: return new[] { name, "idle" };
         }
     }
@@ -293,23 +295,34 @@ class ChatForm : Form
         return null;
     }
 
+    readonly Label status = new Label();
     public ChatForm(Pet p)
     {
         pet = p;
         PetName = pet.Name; Callee = LoadCallee() ?? Callee;
-        Text = "Notes";
-        Font = new Font("Malgun Gothic", 9.5f);
-        ClientSize = new Size(460, 540);
+        Text = "Output";
+        Font = new Font("Consolas", 9.5f);
+        ClientSize = new Size(560, 520);
         StartPosition = FormStartPosition.CenterScreen;
-        log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill; log.BackColor = Color.White; log.BorderStyle = BorderStyle.None;
-        var bottom = new Panel(); bottom.Dock = DockStyle.Bottom; bottom.Height = 76; bottom.Padding = new Padding(8);
-        send.Text = "보내기"; send.Dock = DockStyle.Right; send.Width = 90; send.Font = new Font("Malgun Gothic", 10f, FontStyle.Bold);
-        input.Dock = DockStyle.Fill; input.Multiline = true; input.ScrollBars = ScrollBars.Vertical; input.Font = new Font("Malgun Gothic", 9.5f);
-        bottom.Controls.Add(input); bottom.Controls.Add(send);
-        Controls.Add(log); Controls.Add(bottom);
-        send.Click += delegate { Send(); };
+        BackColor = Color.FromArgb(30, 30, 30);
+        // 개발 도구의 Output 창처럼 보이게: 어두운 로그 + 맨 아래 명령 입력줄 + 파란 상태 표시줄
+        log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill;
+        log.BackColor = Color.FromArgb(30, 30, 30); log.ForeColor = Color.FromArgb(212, 212, 212); log.BorderStyle = BorderStyle.None;
+        log.Font = new Font("Consolas", 9.5f);
+        var bottom = new Panel(); bottom.Dock = DockStyle.Bottom; bottom.Height = 54; bottom.BackColor = Color.FromArgb(37, 37, 38);
+        var prompt = new Label(); prompt.Text = ">"; prompt.ForeColor = Color.FromArgb(78, 201, 176); prompt.BackColor = Color.Transparent;
+        prompt.Font = new Font("Consolas", 11f, FontStyle.Bold); prompt.SetBounds(10, 10, 18, 24);
+        input.Multiline = true; input.ScrollBars = ScrollBars.None; input.BorderStyle = BorderStyle.None;
+        input.BackColor = Color.FromArgb(37, 37, 38); input.ForeColor = Color.FromArgb(220, 220, 220); input.Font = new Font("Consolas", 9.5f);
+        input.SetBounds(30, 11, 510, 36); input.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top | AnchorStyles.Bottom;
+        bottom.Controls.Add(prompt); bottom.Controls.Add(input);
+        status.Dock = DockStyle.Bottom; status.Height = 20; status.BackColor = Color.FromArgb(0, 122, 204); status.ForeColor = Color.White;
+        status.Font = new Font("Segoe UI", 8.25f); status.Text = "  Ready"; status.TextAlign = ContentAlignment.MiddleLeft;
+        Controls.Add(log); Controls.Add(bottom); Controls.Add(status);
+        // 보내기 버튼은 화면에 두지 않는다(Enter 로 전송). 처리 중 표시용 플래그로만 쓴다.
+        send.Enabled = true;
         input.KeyDown += delegate(object o, KeyEventArgs e) { if (e.KeyCode == Keys.Enter && !e.Shift) { e.SuppressKeyPress = true; Send(); } };
-        Add(pet.Name, "뭐든 물어봐! (Enter 보내기 / Shift+Enter 줄바꿈)");
+        log.AppendText(DateTime.Now.ToString("HH:mm:ss") + "  INFO  session started. (Enter: send / Shift+Enter: newline)\r\n\r\n");
         Shown += delegate { ForceFront(); };
         Activated += delegate { input.Focus(); };
         log.Click += delegate { if (log.SelectionLength == 0) input.Focus(); };
@@ -355,7 +368,10 @@ class ChatForm : Form
 
     void Add(string who, string text)
     {
-        log.AppendText("[" + who + "] " + text.Replace("\r\n", "\n").Replace("\n", "\r\n") + "\r\n\r\n");
+        string head = DateTime.Now.ToString("HH:mm:ss") + "  " + who + " > ";
+        string pad = new string(' ', head.Length);
+        string body = text.Replace("\r\n", "\n").Replace("\n", "\r\n" + pad);
+        log.AppendText(head + body + "\r\n\r\n");
     }
 
     void Send()
@@ -375,7 +391,7 @@ class ChatForm : Form
         input.Text = ""; Add("나", q);
         var m = new Dictionary<string, object>(); m["role"] = "user"; m["content"] = q; hist.Add(m);
         while (hist.Count > 20) hist.RemoveAt(0);
-        send.Enabled = false; send.Text = "...";
+        send.Enabled = false; status.Text = "  Building…";
         var snapshot = new List<Dictionary<string, object>>(hist);
         var t = new Thread(delegate()
         {
@@ -388,7 +404,7 @@ class ChatForm : Form
                 {
                     Add(pet.Name, ans);
                     var a = new Dictionary<string, object>(); a["role"] = "assistant"; a["content"] = ans; hist.Add(a);
-                    send.Enabled = true; send.Text = "보내기"; input.Focus();
+                    send.Enabled = true; status.Text = "  Ready"; input.Focus();
                     pet.Say(ans.Length > 40 ? ans.Substring(0, 40) + "…" : ans, 5000);
                 });
             }
@@ -423,6 +439,7 @@ class ChatForm : Form
 - 먹을 것(과자, 떡, 짜장면)과 재미있는 일에 약하고, 귀찮은 일(공부, 일, 숙제)은 요리조리 피하려 한다.
 - 어른 흉내를 내지만 어설프다. 어른이 쓰는 어려운 말은 가끔 엉뚱하게 알아듣고 되묻는다.
 - 놀리는 걸 좋아하지만 악의는 없고, 마지막엔 은근히 챙겨준다.
+- 사용자가 {호칭}인 경우 가끔 ""이쁜 누나다~!"" 하며 반갑게 칭찬한다. (호칭이 누나일 때만 쓰고 남발하지 않는다)
 
 # 말투
 - 반말, 짧은 구어체 문장. 어린아이처럼 말하되 과하게 혀 짧은 소리는 내지 않는다.
@@ -995,10 +1012,10 @@ class PetForm : Form
         menu.Items.Add("AI 키 설정", null, delegate { ChatForm.ShowKeySetup(null); });
         menu.Items.Add("호칭 다시 정하기", null, delegate { ChatForm.EnsureProfile(true); });
         var teaseMenu = new ToolStripMenuItem("괴롭히기");
-        teaseMenu.DropDownItems.Add("간지럽히기", null, delegate { Tease("간지럽혀서 깔깔 웃으며 몸을 비틀어", "으하하하! 간지러워~ 그만~!", "drag", 2200, -2); });
+        teaseMenu.DropDownItems.Add("간지럽히기", null, delegate { Tease("간지럽혀서 깔깔 웃으며 몸을 비틀어", "으하하하! 간지러워~ 그만~!", "tickle", 3200, -2); });
         teaseMenu.DropDownItems.Add("볼 꼬집기", null, delegate { Tease("볼을 쭉 꼬집어서 아파하며 투덜대", "아야야! 볼 아파~ 놓아줘~!", "drag", 2000, -6); });
         teaseMenu.DropDownItems.Add("꿀밤 때리기", null, delegate { Tease("꿀밤을 때려서 머리가 아파 울먹이며 억울해해", "으앙~ 꿀밤 맞았다! 이럴 거야?", "sad", 3000, -10); });
-        teaseMenu.DropDownItems.Add("놀리기", null, delegate { Tease("메롱하며 놀려서 약이 올라 씩씩거리며 되받아쳐", "흥! 놀리지 마~ 나도 메롱이다!", "sad", 2500, -5); });
+        teaseMenu.DropDownItems.Add("놀리기", null, delegate { Tease("메롱하며 놀려서 약이 올라 씩씩거리며 되받아쳐", "흥! 놀리지 마~ 나도 메롱이다!", "sulk", 3000, -5); });
         menu.Items.Add(teaseMenu);
         menu.Items.Add("상태 보기", null, delegate { pet.Say(pet.Status(), 4000); });
         menu.Items.Add(new ToolStripSeparator());
@@ -1029,6 +1046,9 @@ class PetForm : Form
         ideaTimer.Interval = 45000;
         ideaTimer.Tick += delegate { OnIdea(); };
         ideaTimer.Start();
+        var greetTimer = new System.Windows.Forms.Timer(); greetTimer.Interval = 2500;
+        greetTimer.Tick += delegate { greetTimer.Stop(); if (pet.Speech == null) pet.Say(GreetLine(), 3500); };
+        greetTimer.Start();
         hideItem = new ToolStripMenuItem("숨기기", null, delegate { ToggleVisible(); });
         menu.Items.Add(hideItem);
         menu.Items.Add("종료", null, delegate { Quit(); });
@@ -1209,10 +1229,16 @@ class PetForm : Form
     }
 
     ChatForm chat;
+    static string GreetLine()
+    {
+        string c = ChatForm.LoadCallee() ?? "누나";
+        return c == "누나" ? "이쁜 누나다~!" : c + " 왔다~!";
+    }
     void OpenChat()
     {
         if (!ChatForm.EnsureProfile(false)) return;
         if (chat == null || chat.IsDisposed) chat = new ChatForm(pet);
+        pet.Say(GreetLine(), 3000);
         chat.Show(); chat.ForceFront();
     }
 
@@ -1246,6 +1272,9 @@ class PetForm : Form
             loc = Loc.Fall; vy = 0;
             x = Left; y = Top;
             face = pet.Dir; targetAngle = 0;
+            // 붕 떠 있는 동안 "으아아아~" 소리가 길어졌다 짧아졌다 한다
+            int na = 3 + (int)((now / 170) % 5);
+            pet.Say(dragTpl.Replace("{A}", new string('아', na)), 500);
         }
         else
         {
@@ -1499,6 +1528,7 @@ class PetForm : Form
         {
             moved = true;
             pet.Dragging = true;
+            dragTpl = DragTemplates[dragRnd.Next(DragTemplates.Length)];
             timer.Interval = 30;
         }
         if (moved) Location = new Point(p.X - grab.X, p.Y - grab.Y);
@@ -1509,7 +1539,7 @@ class PetForm : Form
         if (e.Button == MouseButtons.Right) { menu.Show(Cursor.Position); return; }
         if (e.Button != MouseButtons.Left) return;
         mouseDown = false;
-        if (moved) { pet.Dragging = false; x = Left; y = Top; vy = 0; }
+        if (moved) { pet.Dragging = false; x = Left; y = Top; vy = 0; pet.Say("으아아~ 떨어진다~!", 2200); }
         else pet.Say(pet.Status(), 3500);
     }
 
@@ -1596,6 +1626,9 @@ class PetForm : Form
     }
 
     /// <summary>현재 상태에 맞는 스프라이트를 그린다. 그릴 이미지가 없으면 false.</summary>
+    string dragTpl = "으{A}~!";
+    static readonly string[] DragTemplates = { "으{A}~!", "어{A}~!", "놔줘~ 으{A}~!", "높아~ 으{A}~!", "우와{A}~!" };
+    readonly Random dragRnd = new Random();
     int variantSeq = -1; string variantBase, variantName;
     readonly Random variantRnd = new Random();
     bool DrawSprite(long t, bool hang)
