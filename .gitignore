@@ -7,7 +7,6 @@ releases/
 *.bak2
 *.png.tmp
 
-# 원작 캐릭터 이미지는 저작권 때문에 저장소에 올리지 않는다
-sprites/
+# 백업/원본 이미지 모음은 올리지 않는다 (실제로 쓰는 sprites 폴더만 올린다)
 sprites_default/
 sprites_extra/
