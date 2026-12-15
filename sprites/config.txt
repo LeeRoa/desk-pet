@@ -34,3 +34,4 @@ fps.walk_dog=10
 fps.sad_whine=16
 say.walk_dog=흰둥이랑 산책 간다~|흰둥아 같이 가~|산책은 즐거워~
 say.sad_whine=으앙~ 찡찡~!|배고파~ 놀아줘~ 찡찡찡~|훌쩍훌쩍 으앙~
+fps.wake=0.85

@@ -60,7 +60,7 @@ class Pet
     }
 
     public void Sleep() { SetMode(Act.Sleep, long.MaxValue); Say("zZ…", 2000); }
-    public void Wake() { SetMode(Act.Idle, 1500); Say("으아암~ 잘 잤다"); }
+    public void Wake() { SetMode(Act.Idle, 2600); Say("으아암~ 잘 잤다"); }
 
     public string Status()
     {
@@ -1761,10 +1761,16 @@ class PetForm : Form
     readonly Random dragRnd = new Random();
     int variantSeq = -1; string variantBase, variantName;
     readonly Random variantRnd = new Random();
+    bool prevSleeping; long wakeStart = -100000;   // 자다 깨면 wake 동작(앉았다가 기지개)을 한 번 재생한다
     bool DrawSprite(long t, bool hang)
     {
         string name;
-        if (!pet.Dragging && Environment.TickCount < reactUntil && reactAnim != null) name = reactAnim;
+        bool nowSleeping = pet.Cur == Act.Sleep;
+        if (prevSleeping && !nowSleeping && sprites.Anims.ContainsKey("wake")) wakeStart = Environment.TickCount;
+        prevSleeping = nowSleeping;
+        bool waking = Environment.TickCount - wakeStart < 2400;
+        if (waking && !pet.Dragging && !hang && loc != Loc.Jump && loc != Loc.Fall) name = "wake";
+        else if (!pet.Dragging && Environment.TickCount < reactUntil && reactAnim != null) name = reactAnim;
         else if (pet.Dragging) name = "drag";
         else if (hang) name = "hang";
         else if (loc == Loc.Jump || loc == Loc.Fall) name = "fall";
@@ -1791,7 +1797,8 @@ class PetForm : Form
         float fps;
         Bitmap[] fr = sprites.Get(name, out fps);
         if (fr == null) return false;
-        Bitmap img = fr[(int)((long)(t * fps / 1000f) % fr.Length)];
+        Bitmap img = name == "wake" ? fr[Math.Min(fr.Length - 1, (int)((Environment.TickCount - wakeStart) * fps / 1000f))]
+                                     : fr[(int)((long)(t * fps / 1000f) % fr.Length)];
 
         // 모든 동작을 같은 배율로 그린다 (기준: idle 첫 프레임의 높이)
         float k = sprites.Height * S / sprites.Anims["idle"][0].Height;
