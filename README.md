@@ -18,7 +18,7 @@ C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /nologo /optimize+ /code
 ## 스프라이트
 `sprites\<동작>\1.png ...` (idle, walk, walk_*, play, play_*, eat, sleep, sad, drag, fall, hang).
 `sprites\config.txt` 에서 크기, fps, 말풍선 문구(`say.동작=문구1|문구2`)를 설정합니다.
-이 저장소의 sprites 폴더에는 원작 캐릭터 이미지가 들어 있습니다. 개인용이며 비공개 저장소로만 두세요. 공개하려면 먼저 이 폴더를 제거하세요.
+이 저장소의 sprites 폴더에는 원작 캐릭터 이미지가 들어 있습니다. 개인 팬 프로젝트용이며 상업적 이용·재배포는 하지 마세요. 권리자가 요청하면 삭제합니다.
 
 ## 설정 위치
 `%USERPROFILE%\.desk-pet\` (상태 `pet.txt`, 설정 `settings.txt`, `chat.txt`, `persona.txt`, API 키 파일)

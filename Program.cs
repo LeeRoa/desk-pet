@@ -1090,6 +1090,7 @@ class PetForm : Form
             sprites = SpriteSet.Load(SpriteDir);
             pet.Say(sprites == null ? "이미지 없음 (기본 그림)" : "이미지 불러왔어!");
         });
+        menu.Items.Add("업데이트 확인 (v" + AppVersion + ")", null, delegate { CheckUpdate(true); });
         menu.Items.Add("알쓸신잡 듣기", null, delegate { StartTrivia(true); });
         sprites = SpriteSet.Load(SpriteDir);
         ideaTimer = new System.Windows.Forms.Timer();
@@ -1099,6 +1100,10 @@ class PetForm : Form
         var greetTimer = new System.Windows.Forms.Timer(); greetTimer.Interval = 2500;
         greetTimer.Tick += delegate { greetTimer.Stop(); if (pet.Speech == null) pet.Say(GreetLine(), 3500); };
         greetTimer.Start();
+        try { string oldExe = Application.ExecutablePath + ".old"; if (File.Exists(oldExe)) File.Delete(oldExe); } catch { }
+        var upTimer = new System.Windows.Forms.Timer(); upTimer.Interval = 20000;
+        upTimer.Tick += delegate { upTimer.Stop(); CheckUpdate(false); };
+        upTimer.Start();
         hideItem = new ToolStripMenuItem("숨기기", null, delegate { ToggleVisible(); });
         menu.Items.Add(hideItem);
         menu.Items.Add("종료", null, delegate { Quit(); });
@@ -1292,6 +1297,80 @@ class PetForm : Form
         chat.Show(); chat.ForceFront();
     }
 
+    const string AppVersion = "1.3.0";
+    const string UpdateRepo = "LeeRoa/desk-pet";
+    bool updating;
+    static int[] ParseVer(string v)
+    {
+        v = (v ?? "").Trim().TrimStart('v', 'V');
+        var parts = v.Split('.'); var r = new int[3];
+        for (int i = 0; i < 3 && i < parts.Length; i++) int.TryParse(parts[i], out r[i]);
+        return r;
+    }
+    static bool IsNewer(string latest, string cur)
+    {
+        var a = ParseVer(latest); var b = ParseVer(cur);
+        for (int i = 0; i < 3; i++) { if (a[i] != b[i]) return a[i] > b[i]; }
+        return false;
+    }
+    void CheckUpdate(bool manual)
+    {
+        if (updating) return;
+        updating = true;
+        var th = new Thread(delegate()
+        {
+            string tag = null, url = null, err = null;
+            try
+            {
+                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+                var req = (HttpWebRequest)WebRequest.Create("https://api.github.com/repos/" + UpdateRepo + "/releases/latest");
+                req.UserAgent = "DeskPet"; req.Timeout = 10000;
+                string body;
+                using (var rs = req.GetResponse().GetResponseStream()) using (var sr = new StreamReader(rs, Encoding.UTF8)) body = sr.ReadToEnd();
+                var js = new System.Web.Script.Serialization.JavaScriptSerializer();
+                var o = js.DeserializeObject(body) as Dictionary<string, object>;
+                tag = (string)o["tag_name"];
+                foreach (object a in (object[])o["assets"])
+                {
+                    var d = (Dictionary<string, object>)a;
+                    if ((string)d["name"] == "DeskPet.exe") url = (string)d["browser_download_url"];
+                }
+            }
+            catch (Exception ex) { err = ex.Message; }
+            BeginInvoke(new Action(delegate()
+            {
+                updating = false;
+                if (err != null) { if (manual) pet.Say("업데이트 확인 실패… 인터넷을 확인해줘", 4000); return; }
+                if (tag == null || url == null || !IsNewer(tag, AppVersion)) { if (manual) pet.Say("최신 버전이야! (v" + AppVersion + ")", 3500); return; }
+                if (MessageBox.Show("새 버전 " + tag + " 이(가) 있어요. (현재 v" + AppVersion + ")\n지금 업데이트하고 다시 시작할까요?", "DeskPet 업데이트", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+                DoUpdate(url);
+            }));
+        });
+        th.IsBackground = true; th.Start();
+    }
+    void DoUpdate(string url)
+    {
+        string exe = Application.ExecutablePath, tmp = exe + ".new", old = exe + ".old";
+        try
+        {
+            pet.Say("업데이트 받는 중…", 4000);
+            ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072;
+            using (var wc = new WebClient()) { wc.Headers["User-Agent"] = "DeskPet"; wc.DownloadFile(url, tmp); }
+            if (new FileInfo(tmp).Length < 100000) throw new Exception("다운로드 파일이 이상해요");
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(exe, old);          // 실행 중인 exe 도 이름은 바꿀 수 있다
+            File.Move(tmp, exe);
+            var psi = new ProcessStartInfo("cmd.exe", "/c ping -n 3 127.0.0.1 >nul & start \"\" \"" + exe + "\"");
+            psi.CreateNoWindow = true; psi.UseShellExecute = false;
+            Process.Start(psi);
+            Quit();
+        }
+        catch (Exception ex)
+        {
+            try { if (!File.Exists(exe) && File.Exists(old)) File.Move(old, exe); } catch { }
+            MessageBox.Show("업데이트 실패: " + ex.Message, "DeskPet");
+        }
+    }
     void Quit()
     {
         Program.LogInfo("Quit() 호출됨\r\n" + Environment.StackTrace);
