@@ -1775,7 +1775,7 @@ class PetForm : Form
         else if (pet.Fullness < 25 || pet.Mood < 25) name = "sad";
         else name = "idle";
 
-        if (name == "walk" || name == "play")
+        if (name == "walk" || name == "play" || name == "sad")
         {
             if (pet.ModeSeq != variantSeq || variantBase != name)
             {
