@@ -1688,7 +1688,7 @@ class PetForm : Form
         else if (pet.Dragging) name = "drag";
         else if (hang) name = "hang";
         else if (loc == Loc.Jump || loc == Loc.Fall) name = "fall";
-        else if (pet.Cur == Act.Sleep) name = "sleep";
+        else if (pet.Cur == Act.Sleep || (pet.Still && pet.Cur == Act.Idle)) name = "sleep";   // 자리 비움: 자는 모습만(실제로 자는 건 아님)
         else if (pet.Cur == Act.Eat) name = "eat";
         else if (pet.Cur == Act.Play) name = "play";
         else if (pet.Cur == Act.Walk) name = "walk";
