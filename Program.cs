@@ -10,10 +10,18 @@ using System.Globalization;
 using System.Net;
 using System.IO;
 using System.IO.Compression;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+
+[assembly: AssemblyTitle("DeskPet")]
+[assembly: AssemblyProduct("LeeRoa's DeskPet")]
+[assembly: AssemblyCompany("LeeRoa")]
+[assembly: AssemblyCopyright("Made by LeeRoa")]
+[assembly: AssemblyVersion("1.5.0.0")]
+[assembly: AssemblyFileVersion("1.5.0.0")]
 
 enum Act { Idle, Walk, Sleep, Eat, Play }
 
@@ -823,11 +831,12 @@ class PetForm : Form
     struct WinInfo { public IntPtr H; public Rectangle R; }
 
     readonly Pet pet;
-    readonly float S;               // DPI 배율
-    readonly int W, H;
-    readonly Bitmap bmp;
-    readonly Graphics g;
-    readonly Font font;
+    float S;                        // 화면 배율 = DPI 배율 × 사용자 크기 설정
+    float dpi = 1f, userScale = 1f;
+    int W, H;
+    Bitmap bmp;
+    Graphics g;
+    Font font;
     readonly System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     readonly Stopwatch clock = Stopwatch.StartNew();
     readonly ContextMenuStrip menu = new ContextMenuStrip();
@@ -973,7 +982,7 @@ class PetForm : Form
         try
         {
             Directory.CreateDirectory(ChatForm.Dir);
-            File.WriteAllText(SettingsFile, "floor_only=" + (climbItem.Checked ? "1" : "0") + "\r\nhourly=" + (hourlyItem.Checked ? "1" : "0") + "\r\nstill_min=" + stillMin + "\r\n", new UTF8Encoding(false));
+            File.WriteAllText(SettingsFile, "floor_only=" + (climbItem.Checked ? "1" : "0") + "\r\nhourly=" + (hourlyItem.Checked ? "1" : "0") + "\r\nstill_min=" + stillMin + "\r\nscale=" + userScale.ToString("0.00", CultureInfo.InvariantCulture) + "\r\n", new UTF8Encoding(false));
         }
         catch { }
     }
@@ -1020,27 +1029,87 @@ class PetForm : Form
     float BarY { get { return 22 * S; } }              // 매달릴 때 손이 잡는 선의 y
     float D { get { return H / 2f - 10 * S; } }        // 회전 중심에서 발바닥까지 거리
 
+    const float MinScale = 0.4f, MaxScale = 2.5f;
+    static float LoadScale()
+    {
+        try
+        {
+            if (File.Exists(SettingsFile))
+                foreach (string l in File.ReadAllLines(SettingsFile, Encoding.UTF8))
+                {
+                    float v;
+                    if (l.StartsWith("scale=") && float.TryParse(l.Substring(6).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                        return Math.Max(MinScale, Math.Min(MaxScale, v));
+                }
+        }
+        catch { }
+        return 1f;
+    }
+    /// <summary>배율(S)에 맞춰 창 크기, 그리는 비트맵, 글꼴을 다시 만든다.</summary>
+    void BuildSurface()
+    {
+        S = dpi * userScale;
+        W = (int)(BaseW * S);
+        H = (int)(BaseH * S);
+        ClientSize = new Size(W, H);
+        if (g != null) g.Dispose();
+        if (bmp != null) bmp.Dispose();
+        bmp = new Bitmap(W, H, PixelFormat.Format32bppPArgb);
+        g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAlias;
+        if (font != null) font.Dispose();
+        if (bubbleFont != null) bubbleFont.Dispose();
+        if (thoughtFont != null) thoughtFont.Dispose();
+        font = new Font("Malgun Gothic", 8.5f * S, FontStyle.Regular, GraphicsUnit.Pixel);
+        bubbleFont = new Font("Malgun Gothic", 9.5f * S, FontStyle.Bold, GraphicsUnit.Pixel);
+        thoughtFont = new Font("Malgun Gothic", 9.5f * S, FontStyle.Italic, GraphicsUnit.Pixel);
+    }
+    /// <summary>펫 크기를 바꾼다(0.4~2.5배). 발 위치(가운데 아래)는 그대로 둔다.</summary>
+    void ApplyScale(float u)
+    {
+        u = Math.Max(MinScale, Math.Min(MaxScale, u));
+        if (Math.Abs(u - userScale) < 0.001f) return;
+        float cxp = Left + W / 2f, feet = Top + GroundY;
+        userScale = u;
+        BuildSurface();
+        x = cxp - W / 2f; y = feet - GroundY;
+        Location = new Point((int)x, (int)y);
+    }
+    void ShowScaleDialog()
+    {
+        float before = userScale;
+        using (var d = new Form())
+        {
+            d.Text = "펫 크기 조절"; d.FormBorderStyle = FormBorderStyle.FixedDialog; d.MaximizeBox = false; d.MinimizeBox = false;
+            d.StartPosition = FormStartPosition.CenterScreen; d.TopMost = true; d.ClientSize = new Size(380, 130);
+            d.Font = new Font("Malgun Gothic", 9f);
+            var lab = new Label { Left = 16, Top = 14, Width = 348, Text = "크기: " + (int)Math.Round(userScale * 100) + "%" };
+            var tb = new TrackBar { Left = 10, Top = 38, Width = 360, Minimum = (int)(MinScale * 100), Maximum = (int)(MaxScale * 100), TickFrequency = 20, SmallChange = 5, LargeChange = 20 };
+            tb.Value = Math.Max(tb.Minimum, Math.Min(tb.Maximum, (int)Math.Round(userScale * 100)));
+            tb.ValueChanged += delegate { lab.Text = "크기: " + tb.Value + "%"; ApplyScale(tb.Value / 100f); };
+            var bDef = new Button { Text = "기본(100%)", Left = 16, Top = 86, Width = 110, Height = 30 };
+            bDef.Click += delegate { tb.Value = 100; };
+            var bOk = new Button { Text = "확인", Left = 214, Top = 86, Width = 72, Height = 30, DialogResult = DialogResult.OK };
+            var bCancel = new Button { Text = "취소", Left = 294, Top = 86, Width = 72, Height = 30, DialogResult = DialogResult.Cancel };
+            d.AcceptButton = bOk; d.CancelButton = bCancel;
+            d.Controls.AddRange(new Control[] { lab, tb, bDef, bOk, bCancel });
+            if (d.ShowDialog() == DialogResult.OK) SaveSettings(); else ApplyScale(before);
+        }
+    }
+
     public PetForm(Pet pet)
     {
         this.pet = pet;
-        using (var gg = Graphics.FromHwnd(IntPtr.Zero)) S = gg.DpiX / 96f;
-        W = (int)(BaseW * S);
-        H = (int)(BaseH * S);
+        using (var gg = Graphics.FromHwnd(IntPtr.Zero)) dpi = gg.DpiX / 96f;
+        userScale = LoadScale();
 
         FormBorderStyle = FormBorderStyle.None;
         StartPosition = FormStartPosition.Manual;
         ShowInTaskbar = false;
         TopMost = true;
-        Text = "Gradle Daemon";
-        ClientSize = new Size(W, H);
-
-        bmp = new Bitmap(W, H, PixelFormat.Format32bppPArgb);
-        g = Graphics.FromImage(bmp);
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.TextRenderingHint = TextRenderingHint.AntiAlias;
-        font = new Font("Malgun Gothic", 8.5f * S, FontStyle.Regular, GraphicsUnit.Pixel);
-        bubbleFont = new Font("Malgun Gothic", 9.5f * S, FontStyle.Bold, GraphicsUnit.Pixel);
-        thoughtFont = new Font("Malgun Gothic", 9.5f * S, FontStyle.Italic, GraphicsUnit.Pixel);
+        Text = AppTitle;
+        BuildSurface();
 
         // 메뉴 (우클릭 + 트레이 공용)
         menu.Items.Add("밥 주기", null, delegate { pet.Feed(); });
@@ -1077,6 +1146,7 @@ class PetForm : Form
             stillItems[i] = it; stillMenu.DropDownItems.Add(it);
         }
         menu.Items.Add(stillMenu);
+        menu.Items.Add("크기 조절…", null, delegate { ShowScaleDialog(); });
         hourlyItem = new ToolStripMenuItem("정각 알림") { CheckOnClick = true };
         hourlyItem.CheckedChanged += delegate { hourlyOn = hourlyItem.Checked; SaveSettings(); };
         menu.Items.Add(hourlyItem);
@@ -1114,14 +1184,23 @@ class PetForm : Form
             hideItem.Text = Visible ? "숨기기" : "보이기";
         };
 
-        using (var ib = new Bitmap(16, 16))
-        using (var ig = Graphics.FromImage(ib))
+        try
         {
-            ig.SmoothingMode = SmoothingMode.AntiAlias;
-            ig.FillEllipse(new SolidBrush(Color.FromArgb(255, 195, 138)), 1, 1, 14, 14);
-            tray.Icon = Icon.FromHandle(ib.GetHicon());
+            // exe 에 내장된 짱구 얼굴 아이콘 (트레이 크기에 맞는 해상도를 고른다)
+            using (var rs = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("DeskPet.ico"))
+                tray.Icon = new Icon(rs, SystemInformation.SmallIconSize);
         }
-        tray.Text = "Gradle Daemon";
+        catch
+        {
+            using (var ib = new Bitmap(16, 16))
+            using (var ig = Graphics.FromImage(ib))
+            {
+                ig.SmoothingMode = SmoothingMode.AntiAlias;
+                ig.FillEllipse(new SolidBrush(Color.FromArgb(255, 195, 138)), 1, 1, 14, 14);
+                tray.Icon = Icon.FromHandle(ib.GetHicon());
+            }
+        }
+        tray.Text = AppTitle;
         tray.ContextMenuStrip = menu;
         tray.Visible = true;
         tray.MouseDoubleClick += delegate { ToggleVisible(); };
@@ -1298,7 +1377,8 @@ class PetForm : Form
         chat.Show(); chat.ForceFront();
     }
 
-    const string AppVersion = "1.4.0";
+    const string AppVersion = "1.5.0";
+    const string AppTitle = "LeeRoa's DeskPet";
     const string UpdateRepo = "LeeRoa/desk-pet";
     bool updating;
     static int[] ParseVer(string v)

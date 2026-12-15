@@ -1,4 +1,4 @@
-# DeskPet
+# LeeRoa's DeskPet
 
 화면 속을 돌아다니는 윈도우 데스크톱 펫입니다. C# WinForms 단일 파일(`Program.cs`)이며
 윈도우에 기본 포함된 `csc.exe` 로 컴파일합니다. (별도 설치 불필요)

@@ -7,7 +7,7 @@ $stage = 'releases\stage'
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $stage | Out-Null
 
-& $csc /nologo /optimize+ /codepage:65001 /target:winexe "/out:$stage\DeskPet.exe" /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll Program.cs
+& $csc /nologo /optimize+ /codepage:65001 /target:winexe /win32icon:installer\DeskPet.ico /resource:installer\DeskPet.ico,DeskPet.ico "/out:$stage\DeskPet.exe" /r:System.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Web.Extensions.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll Program.cs
 if ($LASTEXITCODE) { throw 'DeskPet 빌드 실패' }
 Copy-Item sprites "$stage\sprites" -Recurse
 Set-Content "$stage\sprites\.ver" $ver -NoNewline   # 업데이터가 이미지 버전을 알아보는 표식
@@ -18,7 +18,7 @@ Remove-Item $zip -ErrorAction SilentlyContinue
 [IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path $stage), (Join-Path (Resolve-Path releases) 'payload.zip'), 'Optimal', $false)
 Set-Content releases\version.txt $ver -NoNewline
 
-& $csc /nologo /optimize+ /codepage:65001 /target:winexe /out:releases\DeskPet-Setup.exe `
+& $csc /nologo /optimize+ /codepage:65001 /target:winexe /win32icon:installer\DeskPet.ico /out:releases\DeskPet-Setup.exe `
   /r:System.dll /r:System.Windows.Forms.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
   /resource:releases\payload.zip,payload.zip /resource:releases\version.txt,version.txt installer\Setup.cs
 if ($LASTEXITCODE) { throw '설치 프로그램 빌드 실패' }
