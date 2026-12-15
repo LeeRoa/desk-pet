@@ -596,24 +596,31 @@ class ChatForm : Form
     }
 
     // 처음 한 번(또는 force) 호칭을 고르게 한다. 취소하면 false.
-    public static bool EnsureProfile(bool force)
+    public static bool EnsureProfile(bool force, string snap = null)
     {
-        if (!force && LoadCallee() != null) return true;
+        if (!force && snap == null && LoadCallee() != null) return true;
         string pick = null;
         using (var d = new Form())
         {
             d.Text = "Setup"; d.FormBorderStyle = FormBorderStyle.FixedDialog; d.MaximizeBox = false; d.MinimizeBox = false;
-            d.StartPosition = FormStartPosition.CenterScreen; d.TopMost = true; d.ClientSize = new Size(340, 150);
+            d.StartPosition = FormStartPosition.CenterScreen; d.TopMost = true; d.ClientSize = new Size(480, 190);
             d.Font = new Font("Malgun Gothic", 9.5f);
-            var lb = new Label(); lb.Text = "나를 어떻게 부를까?\n(성별에 맞게 골라줘)"; lb.SetBounds(16, 14, 310, 44); d.Controls.Add(lb);
-            string[] names = { "여자 → 누나", "남자 → 형", "상관없음 → 너" };
+            var lb = new Label(); lb.Text = "나를 어떻게 부를까?\n(성별에 맞게 골라줘)"; lb.SetBounds(20, 16, 440, 52); d.Controls.Add(lb);
+            string[] names = { "여자 → 누나", "남자 → 형", "그냥 → 너" };
             string[] vals = { "누나", "형", "너" };
             for (int k = 0; k < 3; k++)
             {
                 var b = new Button(); b.Text = names[k]; string v = vals[k];
-                b.SetBounds(16 + k * 106, 80, 100, 40);
+                b.SetBounds(20 + k * 150, 96, 140, 54);
                 b.Click += delegate { pick = v; d.Close(); };
                 d.Controls.Add(b);
+            }
+            if (snap != null)
+            {
+                d.Opacity = 0; d.StartPosition = FormStartPosition.Manual; d.Location = new Point(-3000, -3000); d.Show();
+                Application.DoEvents();
+                using (var bm = new Bitmap(d.Width, d.Height)) { d.DrawToBitmap(bm, new Rectangle(0, 0, d.Width, d.Height)); bm.Save(snap); }
+                return true;
             }
             d.ShowDialog();
         }
@@ -2246,6 +2253,12 @@ static class Program
         {
             PetForm.SetProcessDPIAware();
             ChatForm.ShowKeySetup(args[1]);
+            return;
+        }
+        if (args.Length == 2 && args[0] == "--preview-profile")
+        {
+            PetForm.SetProcessDPIAware();
+            ChatForm.EnsureProfile(true, args[1]);
             return;
         }
         if (args.Length == 2 && args[0] == "--preview-walk")
