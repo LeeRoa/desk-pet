@@ -1,0 +1,13 @@
+# 빌드 결과물 (릴리즈 파일로 따로 배포)
+*.exe
+releases/
+
+# 백업 / 임시 파일
+*.bak
+*.bak2
+*.png.tmp
+
+# 원작 캐릭터 이미지는 저작권 때문에 저장소에 올리지 않는다
+sprites/
+sprites_default/
+sprites_extra/
